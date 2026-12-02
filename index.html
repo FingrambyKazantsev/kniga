@@ -1612,6 +1612,38 @@ img { max-width: 100%; }
     if (el.id === "l-out") return firebase.auth().signOut();
   });
 
+  /* Обновления из базы (новый отзыв, счетчик) не должны перерисовывать страницу,
+     пока человек печатает: иначе поле пересоздается и клавиатура на телефоне закрывается. */
+  var waitingRender = false;
+
+  function isTyping() {
+    var a = document.activeElement;
+    if (!a) return false;
+    var tag = (a.tagName || "").toUpperCase();
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || a.isContentEditable === true;
+  }
+
+  function renderExternal() {
+    if (isTyping()) { waitingRender = true; return; }
+    waitingRender = false;
+    render();
+  }
+
+  document.addEventListener("focusout", function () {
+    setTimeout(function () {
+      if (!waitingRender || isTyping()) return;
+      waitingRender = false;
+      render();
+    }, 200);
+  });
+
+  /* что набрано - сразу в состояние, чтобы перерисовка ничего не стерла */
+  document.addEventListener("input", function (e) {
+    var id = (e.target || {}).id;
+    if (id === "f-name" || id === "f-city" || id === "f-text") captureForm();
+    else if (id === "reply-name" || id === "reply-text") captureDraft();
+  });
+
   function captureForm() {
     var n = document.getElementById("f-name"), c = document.getElementById("f-city"), x = document.getElementById("f-text");
     if (n) S.form.name = n.value;
@@ -1846,9 +1878,13 @@ img { max-width: 100%; }
   });
 
   var rzT;
+  /* на телефоне клавиатура меняет только высоту окна - это не повод перерисовывать страницу */
+  var lastW = window.innerWidth;
   window.addEventListener("resize", function () {
+    if (window.innerWidth === lastW) return;
+    lastW = window.innerWidth;
     clearTimeout(rzT);
-    rzT = setTimeout(render, 180);
+    rzT = setTimeout(renderExternal, 180);
   });
 
   /* ===================== старт ===================== */
@@ -1892,8 +1928,8 @@ img { max-width: 100%; }
           text: v.text || "", createdAt: v.createdAt || ""
         };
       });
-      render();
-    }, function () { render(); });
+      renderExternal();
+    }, function () { renderExternal(); });
 
     db.collection("comments").orderBy("createdAt", "asc").limit(1000).onSnapshot(function (snap) {
       S.comments = snap.docs.map(function (d) {
@@ -1903,19 +1939,19 @@ img { max-width: 100%; }
           name: v.name || "", text: v.text || "", createdAt: v.createdAt || ""
         };
       });
-      render();
+      renderExternal();
     }, function () {});
 
     db.collection("moderation").limit(500).onSnapshot(function (snap) {
       var m = {};
       snap.docs.forEach(function (d) { m[d.id] = d.data() || {}; });
       S.moderation = m;
-      render();
+      renderExternal();
     }, function () {});
 
     db.doc("stats/total").onSnapshot(function (d) {
       S.total = d.exists ? (d.data() || {}) : {};
-      render();
+      renderExternal();
     }, function () {});
 
     db.doc("settings/site").onSnapshot(function (d) {
@@ -1937,7 +1973,7 @@ img { max-width: 100%; }
         counterMin: v.counterMin === undefined ? 30 : (parseInt(v.counterMin, 10) || 0),
         gateOn: v.gateOn === undefined ? 1 : (parseInt(v.gateOn, 10) ? 1 : 0)
       };
-      render();
+      renderExternal();
     }, function () {});
   }
 
@@ -1945,7 +1981,7 @@ img { max-width: 100%; }
     S.readersOn = true;
     db.collection("readers").orderBy("createdAt", "desc").limit(3000).onSnapshot(function (snap) {
       S.readers = snap.docs.map(function (d) { return d.data() || {}; });
-      render();
+      renderExternal();
     }, function () {});
   }
 
@@ -1955,7 +1991,7 @@ img { max-width: 100%; }
       var m = {};
       snap.docs.forEach(function (d) { if (d.id !== "total") m[d.id] = d.data() || {}; });
       S.stats = m;
-      render();
+      renderExternal();
     }, function () {});
   }
 
